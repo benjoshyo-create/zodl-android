@@ -6,9 +6,13 @@ import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionPropo
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.migration.MigrationNavigator
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
-import co.electriccoin.zcash.ui.common.model.ZashiAccount
+import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.provider.SignerCapabilitiesProvider
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
@@ -19,21 +23,27 @@ import co.electriccoin.zcash.ui.screen.swap.SwapArgs
 class CancelProposalFlowUseCase(
     private val zashiProposalRepository: ZashiProposalRepository,
     private val keystoneProposalRepository: KeystoneProposalRepository,
+    private val ledgerProposalPipeline: LedgerProposalPipeline,
     private val navigationRouter: NavigationRouter,
     private val observeClearSend: ObserveClearSendUseCase,
     private val accountDataSource: AccountDataSource,
     private val swapRepository: SwapRepository,
     private val migrationNavigator: MigrationNavigator,
+    private val signerCapabilitiesProvider: SignerCapabilitiesProvider,
 ) {
     suspend operator fun invoke(clearSendForm: Boolean = true) {
         val proposal =
             when (accountDataSource.getSelectedAccount()) {
-                is ZashiAccount -> zashiProposalRepository.getTransactionProposal()
+                is ZodlAccount -> zashiProposalRepository.getTransactionProposal()
                 is KeystoneAccount -> keystoneProposalRepository.getTransactionProposal()
+                is LedgerAccount -> ledgerProposalPipeline.getTransactionProposal()
+                is ViewOnlyAccount -> null
             }
 
         zashiProposalRepository.clear()
         keystoneProposalRepository.clear()
+        ledgerProposalPipeline.clear()
+        signerCapabilitiesProvider.endFlow()
 
         when (proposal) {
             is ExactInputSwapTransactionProposal -> {

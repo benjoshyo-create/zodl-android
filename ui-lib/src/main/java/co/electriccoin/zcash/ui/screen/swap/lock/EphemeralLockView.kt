@@ -119,12 +119,13 @@ private fun Content(
                 descriptionFontWeight = FontWeight.Medium,
                 descriptionColor = ZashiColors.Text.textPrimary
             )
-            Spacer(32.dp)
+            Spacer(36.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
                 state = state.secondaryButton,
                 defaultPrimaryColors = ZashiButtonDefaults.destructive1Colors()
             )
+            Spacer(8.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
                 state = state.primaryButton
@@ -141,7 +142,7 @@ private fun Content(
                 ) {
                     Image(
                         modifier = Modifier.align(Alignment.CenterHorizontally),
-                        painter = painterResource(R.drawable.ic_swap_quote_error),
+                        painter = painterResource(R.drawable.ic_error_circle),
                         contentDescription = null
                     )
                     Spacer(12.dp)

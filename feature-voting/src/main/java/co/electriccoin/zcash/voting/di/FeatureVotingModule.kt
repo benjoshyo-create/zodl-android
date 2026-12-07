@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.repository.VotingConfigRepository
 import co.electriccoin.zcash.ui.common.repository.VotingConfigRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.VotingKeystoneRepository
 import co.electriccoin.zcash.ui.common.repository.VotingKeystoneRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.VotingKeystoneSessionHolder
 import co.electriccoin.zcash.ui.common.repository.VotingProofPrecomputeRepository
 import co.electriccoin.zcash.ui.common.repository.VotingProofPrecomputeRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.VotingRecoveryRepository
@@ -26,6 +27,7 @@ import co.electriccoin.zcash.ui.common.usecase.AuthorizeVotingSubmissionUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateVotingKeystonePcztEncoderUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetAllVotingRoundsUseCase
 import co.electriccoin.zcash.ui.common.usecase.ParseVotingKeystonePCZTUseCase
+import co.electriccoin.zcash.ui.common.usecase.PrecomputeVotingSnapshotBundlesUseCase
 import co.electriccoin.zcash.ui.common.usecase.PrepareVotingRoundUseCase
 import co.electriccoin.zcash.ui.common.usecase.RefreshActiveVotingSessionUseCase
 import co.electriccoin.zcash.ui.common.usecase.RefreshVotingRoundsUseCase
@@ -34,7 +36,7 @@ import co.electriccoin.zcash.ui.common.usecase.ResolveVotingRoundSessionUseCase
 import co.electriccoin.zcash.ui.common.usecase.SkipRemainingKeystoneBundlesUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitVotesUseCase
 import co.electriccoin.zcash.ui.common.usecase.TrackVotingSharesUseCase
-import co.electriccoin.zcash.ui.common.usecase.VoteChainClientFactory
+import co.electriccoin.zcash.ui.common.usecase.WarmVotingPirProofsUseCase
 import co.electriccoin.zcash.ui.common.voting.VotingHomeHooks
 import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
 import co.electriccoin.zcash.ui.common.voting.VotingNavContributor
@@ -78,15 +80,19 @@ val featureVotingModule =
         // Providers
         singleOf(::VotingCryptoClientImpl) bind VotingCryptoClient::class
         singleOf(::VotingHotkeySeedProviderImpl) bind VotingHotkeySeedProvider::class
-        single {
+        single<VotingApiProvider> {
             KtorVotingApiProvider(
                 httpClientProvider = get(),
                 configurationRepository = get(),
                 votingChainConfigRepository = get(),
                 votingCryptoClient = get()
             )
-        } bind VotingApiProvider::class
+        }
         singleOf(::HttpPirSnapshotResolver) bind PirSnapshotResolver::class
+        single<co.electriccoin.zcash.ui.common.provider.VotingRouteProvider> {
+            co.electriccoin.zcash.ui.common.provider
+                .VotingRouteProviderImpl(get(), get(), get())
+        }
         singleOf(::VotingShareTrackingScheduler)
 
         // Repositories
@@ -97,10 +103,12 @@ val featureVotingModule =
         single<VotingProofPrecomputeRepository> {
             VotingProofPrecomputeRepositoryImpl(
                 votingCryptoClient = get(),
-                pirSnapshotResolver = get()
+                pirSnapshotResolver = get(),
+                votingRouteProvider = get()
             )
         }
         singleOf(::VotingKeystoneRepositoryImpl) bind VotingKeystoneRepository::class
+        singleOf(::VotingKeystoneSessionHolder)
         singleOf(::VotingSessionStoreImpl) bind VotingSessionStore::class
 
         // Use cases
@@ -109,34 +117,18 @@ val featureVotingModule =
         // Explicit factory: the defaulted logEndorsementFailure lambda must use its Kotlin
         // default — factoryOf resolves ALL constructor params via Koin and dies on the Function1
         // (mirrors CheckMigrationRecoveryUseCase's registration in featureMigrationModule).
-        factory { RefreshVotingRoundsUseCase(get(), get()) }
+        factory { RefreshVotingRoundsUseCase(get(), get(), get()) }
         factoryOf(::GetAllVotingRoundsUseCase)
         factoryOf(::ResolveVotingRoundSessionUseCase)
         factoryOf(::PrepareVotingRoundUseCase)
         factoryOf(::AuthorizeVotingSubmissionUseCase)
         factoryOf(::SkipRemainingKeystoneBundlesUseCase)
-        factory {
-            SubmitVotesUseCase(
-                resolveVotingRoundSession = get(),
-                votingRecoveryRepository = get(),
-                votingSessionStore = get(),
-                votingCryptoClient = get(),
-                votingProofPrecomputeRepository = get(),
-                votingApiProvider = get(),
-                pirSnapshotResolver = get(),
-                votingHotkeySeedProvider = get(),
-                synchronizerProvider = get(),
-                getSelectedWalletAccount = get(),
-                getWalletSeedBytes = get(),
-                prepareVotingRound = get(),
-                votingShareTrackingScheduler = get(),
-                chainClientFactory =
-                    VoteChainClientFactory { get<KtorVotingApiProvider>().createIsolatedClient() }
-            )
-        }
+        factoryOf(::SubmitVotesUseCase)
         factoryOf(::TrackVotingSharesUseCase)
         factoryOf(::ParseVotingKeystonePCZTUseCase)
         factoryOf(::CreateVotingKeystonePcztEncoderUseCase)
+        factoryOf(::WarmVotingPirProofsUseCase)
+        factoryOf(::PrecomputeVotingSnapshotBundlesUseCase)
 
         // View models
         viewModelOf(::VoteCoinholderPollingVM)

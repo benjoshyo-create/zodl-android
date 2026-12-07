@@ -58,9 +58,11 @@ android {
                     "src/main/res/ui/common",
                     "src/main/res/ui/contact",
                     "src/main/res/ui/connect_keystone",
+                    "src/main/res/ui/connect_ledger",
                     "src/main/res/ui/crash_reporting_opt_in",
                     "src/main/res/ui/delete_wallet",
                     "src/main/res/ui/export_data",
+                    "src/main/res/ui/export_viewing_key",
                     "src/main/res/ui/error",
                     "src/main/res/ui/home",
                     "src/main/res/ui/keep_open",
@@ -151,19 +153,11 @@ androidComponents {
             )
         )
         variant.buildConfigFields?.put(
-            "ZCASH_FLEXA_KEY",
+            "OHTTP_CLIENT_TRACE_PREFIX",
             BuildConfigField(
                 type = "String",
-                value = "\"${project.property("ZCASH_FLEXA_KEY")?.toString().orEmpty()}\"",
-                comment = "Publishable key of the Flexa integration"
-            )
-        )
-        variant.buildConfigFields?.put(
-            "ZCASH_CMC_KEY",
-            BuildConfigField(
-                type = "String",
-                value = "\"${project.property("ZCASH_CMC_KEY")?.toString().orEmpty()}\"",
-                comment = "Publishable key of the CMC integration"
+                value = "\"${project.property("ZCASH_OHTTP_TRACE_PREFIX")?.toString().orEmpty()}\"",
+                comment = "OHTTP client trace ID prefix for debug request tracking (DEBUG builds only)"
             )
         )
         // To configure screen orientation in runtime
@@ -209,8 +203,8 @@ dependencies {
     implementation(libs.tink)
     implementation(libs.zxing)
 
-    api(libs.flexa.core)
-    api(libs.flexa.spend)
+    api(projects.flexaCore)
+    api(projects.flexaSpend)
 
     implementation(projects.buildInfoLib)
     implementation(projects.configurationApiLib)
@@ -228,12 +222,18 @@ dependencies {
 
     api(libs.keystone)
 
+    implementation(libs.zodl.app.config)
+
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlin.reflect)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.test.junit)
+    testImplementation(libs.androidx.compose.test.manifest)
     testImplementation("io.ktor:ktor-client-mock")
+    // The Flexa SDK's event stream reader (okhttp-sse, a non-transitive dependency of flexaCore).
+    testImplementation("com.squareup.okhttp3:okhttp-sse:5.1.0")
 
     androidTestImplementation(projects.testLib)
     androidTestImplementation(libs.bundles.androidx.test)

@@ -5,6 +5,7 @@ package co.electriccoin.zcash.ui.common.model.voting
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
+import java.net.URI
 import java.time.Instant
 import java.util.Base64
 
@@ -102,7 +103,7 @@ data class ChainRoundDto(
             id = voteRoundId.normalizeRoundId(),
             title = title,
             description = description,
-            discussionUrl = discussionUrl,
+            discussionUrl = discussionUrl.toSafeLinkOrNull(),
             createdAtHeight = createdAtHeight,
             snapshotHeight = snapshotHeight,
             snapshotDate = Instant.ofEpochSecond(ceremonyPhaseStart.takeIf { it > 0 } ?: voteEndTime),
@@ -137,7 +138,7 @@ data class ChainRoundDto(
             creator = creator,
             title = title,
             description = description,
-            discussionUrl = discussionUrl,
+            discussionUrl = discussionUrl.toSafeLinkOrNull(),
             proposals = validatedProposals,
             status =
                 when (status) {
@@ -173,7 +174,7 @@ data class ChainProposalDto(
             description = description,
             options = options.map(ChainVoteOptionDto::toVoteOption),
             zipNumber = zipNumber,
-            forumUrl = forumUrl
+            forumUrl = forumUrl.toSafeLinkOrNull()
         )
 }
 
@@ -226,6 +227,20 @@ private fun validateChainProposals(proposals: List<Proposal>) {
     }
 }
 
+/**
+ * Links come from the vote server and are not covered by the round id, so only a plain absolute
+ * `https` URL with a host and no user-info is kept; anything else is dropped before it can be opened.
+ */
+internal fun String?.toSafeLinkOrNull(): String? {
+    val uri = if (isNullOrEmpty()) null else runCatching { URI(this) }.getOrNull()
+    return takeIf {
+        uri != null &&
+            uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrEmpty() &&
+            uri.rawUserInfo == null
+    }
+}
+
 private fun String.normalizeRoundId(): String {
     val trimmed = trim()
     if (trimmed.isHexEncoded()) {
@@ -255,6 +270,19 @@ private fun ByteArray.toHexString(): String =
 
 private const val HEX_RADIX = 16
 private const val MIN_PROPOSALS = 1
+
+// Verified against zcash_voting 5.1.0 (Milan's review of PR #6, nit -- the 15->50 widening
+// itself was a deliberate, already-documented circuit-driven change, commit 6a381b43a: "The vote
+// chain's circuit update (zcash_voting 4.0.0-rc.1, voting-circuits 0.12.0) widens proposal ids
+// from 1..=15 to 1..=50", but that commit predates this branch's bump to 5.1.0, so the bound
+// needed re-confirming against the new version). MIN_PROPOSAL_ID/MAX_PROPOSAL_ID/MIN_OPTIONS/
+// MAX_OPTIONS below match crates.io zcash_voting-5.1.0's own src/types.rs exactly:
+// `pub const MIN_PROPOSAL_ID: u32 = 1;` / `pub const MAX_PROPOSAL_ID: u32 = 50;` /
+// `pub const MIN_VOTE_OPTIONS: u32 = 2;` / `pub const MAX_VOTE_OPTIONS: u32 = 8;`. MAX_PROPOSALS
+// isn't a crate constant of its own -- proposal ids must be unique (see the caller's
+// proposalIds.add check) within 1..MAX_PROPOSAL_ID, so a round can never have more than
+// MAX_PROPOSAL_ID distinct proposals regardless; this mirrors that same bound for the
+// round-size check rather than introducing an independent one.
 private const val MAX_PROPOSALS = 50
 private const val MIN_PROPOSAL_ID = 1
 private const val MAX_PROPOSAL_ID = 50

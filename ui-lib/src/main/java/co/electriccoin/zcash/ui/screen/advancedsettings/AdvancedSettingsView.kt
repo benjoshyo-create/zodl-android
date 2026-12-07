@@ -105,7 +105,7 @@ fun AdvancedSettings(
                 Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
                 Spacer(modifier = Modifier.weight(1f))
                 Info()
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(24.dp))
                 ZashiButton(
                     modifier =
                         Modifier
@@ -148,7 +148,6 @@ private fun AdvancedSettingsTopAppBar(
     ZashiSmallTopAppBar(
         title = stringResource(id = R.string.settings_advanced),
         modifier = modifier.testTag(AdvancedSettingsTag.ADVANCED_SETTINGS_TOP_APP_BAR),
-        showTitleLogo = true,
         navigationAction = {
             ZashiTopAppBarBackNavigation(onBack = onBack)
         },

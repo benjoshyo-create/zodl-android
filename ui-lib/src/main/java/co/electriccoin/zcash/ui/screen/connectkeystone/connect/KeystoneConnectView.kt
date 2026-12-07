@@ -89,7 +89,7 @@ fun ConnectKeystoneView(state: KeystoneConnectState) {
                 HeaderSection()
                 Spacer(Modifier.height(24.dp))
                 HowToConnectSection()
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(28.dp))
                 Spacer(Modifier.weight(1f))
                 BottomSection(state)
             }
@@ -154,7 +154,7 @@ private fun HeaderSection(
         )
         Spacer(Modifier.height(24.dp))
         Text(
-            stringResource(R.string.keystone_connect),
+            stringResource(R.string.hwWallet_connect),
             style = ZashiTypography.header6,
             color = ZashiColors.Text.textPrimary,
             fontWeight = FontWeight.SemiBold
