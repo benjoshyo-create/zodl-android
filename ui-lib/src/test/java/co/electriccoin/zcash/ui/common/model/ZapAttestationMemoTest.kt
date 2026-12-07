@@ -12,7 +12,6 @@ class ZapAttestationMemoTest {
 
         assertEquals(ZapAttestationMemo.Protocol.ZAP1, result.protocol)
         assertEquals("09", result.eventType)
-        assertEquals("Merkle root", result.eventLabel)
         assertEquals(VALID_HASH, result.payloadHash)
     }
 
@@ -22,7 +21,6 @@ class ZapAttestationMemoTest {
 
         assertEquals(ZapAttestationMemo.Protocol.NSM1, result.protocol)
         assertEquals("04", result.eventType)
-        assertEquals("Deployment", result.eventLabel)
         assertEquals(VALID_HASH, result.payloadHash)
     }
 
@@ -35,45 +33,24 @@ class ZapAttestationMemoTest {
     }
 
     @Test
-    fun `labels every assigned type in the v3 registry`() {
-        val expected =
-            mapOf(
-                "01" to "Program entry",
-                "02" to "Ownership attestation",
-                "03" to "Contract anchor",
-                "04" to "Deployment",
-                "05" to "Hosting payment",
-                "06" to "Shield renewal",
-                "07" to "Transfer",
-                "08" to "Exit",
-                "09" to "Merkle root",
-                "0a" to "Staking deposit",
-                "0b" to "Staking withdrawal",
-                "0c" to "Staking reward",
-                "0d" to "Governance proposal",
-                "0e" to "Governance vote",
-                "0f" to "Governance result",
-                "40" to "Agent register",
-                "41" to "Agent policy",
-                "42" to "Agent action",
-            )
+    fun `preserves every assigned type in the v3 registry`() {
+        val types = listOf("01", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b", "0c", "0d", "0e", "0f", "40", "41", "42")
 
         for (prefix in listOf("ZAP1", "NSM1")) {
-            for ((type, label) in expected) {
+            for (type in types) {
                 val result = assertNotNull(ZapAttestationMemo.parse("$prefix:$type:$VALID_HASH"))
                 assertEquals(type, result.eventType)
-                assertEquals(label, result.eventLabel)
+                assertEquals(VALID_HASH, result.payloadHash)
             }
         }
     }
 
     @Test
-    fun `unknown byte values remain visibly unknown`() {
+    fun `preserves unassigned byte values for the presentation layer`() {
         for (type in listOf("00", "10", "3f", "43", "ff")) {
             val result = assertNotNull(ZapAttestationMemo.parse("ZAP1:$type:$VALID_HASH"))
 
             assertEquals(type, result.eventType)
-            assertEquals("Unknown event (0x$type)", result.eventLabel)
         }
     }
 

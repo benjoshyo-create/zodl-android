@@ -1377,4 +1377,26 @@
     <string name="accountName_duplicate">Ya existe una cuenta con este nombre</string>
     <string name="editAccount_save">Guardar cambios</string>
 
+    <string name="transactionDetail_zapAttestation">Atestación ZAP1 (sin verificar)</string>
+    <string name="transactionDetail_zapAttestationLegacy">Atestación NSM1 (heredada, sin verificar)</string>
+    <string name="transactionDetail_zapAttestationHash">Hash de compromiso</string>
+    <string name="transactionDetail_zapEventProgramEntry">Entrada al programa</string>
+    <string name="transactionDetail_zapEventOwnership">Atestación de propiedad</string>
+    <string name="transactionDetail_zapEventContractAnchor">Anclaje de contrato</string>
+    <string name="transactionDetail_zapEventDeployment">Despliegue</string>
+    <string name="transactionDetail_zapEventHostingPayment">Pago de alojamiento</string>
+    <string name="transactionDetail_zapEventShieldRenewal">Renovación de protección</string>
+    <string name="transactionDetail_zapEventTransfer">Transferencia</string>
+    <string name="transactionDetail_zapEventExit">Salida</string>
+    <string name="transactionDetail_zapEventMerkleRoot">Raíz de Merkle</string>
+    <string name="transactionDetail_zapEventStakingDeposit">Depósito de staking</string>
+    <string name="transactionDetail_zapEventStakingWithdrawal">Retiro de staking</string>
+    <string name="transactionDetail_zapEventStakingReward">Recompensa de staking</string>
+    <string name="transactionDetail_zapEventGovernanceProposal">Propuesta de gobernanza</string>
+    <string name="transactionDetail_zapEventGovernanceVote">Voto de gobernanza</string>
+    <string name="transactionDetail_zapEventGovernanceResult">Resultado de gobernanza</string>
+    <string name="transactionDetail_zapEventAgentRegister">Registro de agente</string>
+    <string name="transactionDetail_zapEventAgentPolicy">Política de agente</string>
+    <string name="transactionDetail_zapEventAgentAction">Acción de agente</string>
+    <string name="transactionDetail_zapEventUnknown">Evento desconocido (0x%1$s)</string>
 </resources>

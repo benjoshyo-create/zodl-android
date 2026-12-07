@@ -108,7 +108,7 @@ data class TransactionDetailZapMemoState(
  */
 fun ZapAttestationMemo.toTransactionDetailZapMemoState(onClick: () -> Unit) =
     TransactionDetailZapMemoState(
-        eventLabel = stringRes(eventLabel),
+        eventLabel = eventLabelResource(),
         protocolLabel =
             when (protocol) {
                 ZapAttestationMemo.Protocol.ZAP1 -> {
@@ -122,6 +122,29 @@ fun ZapAttestationMemo.toTransactionDetailZapMemoState(onClick: () -> Unit) =
         payloadHash = stringRes(payloadHash.abbreviateMiddle()),
         onClick = onClick
     )
+
+private fun ZapAttestationMemo.eventLabelResource(): StringResource =
+    when (eventType) {
+        "01" -> stringRes(R.string.transactionDetail_zapEventProgramEntry)
+        "02" -> stringRes(R.string.transactionDetail_zapEventOwnership)
+        "03" -> stringRes(R.string.transactionDetail_zapEventContractAnchor)
+        "04" -> stringRes(R.string.transactionDetail_zapEventDeployment)
+        "05" -> stringRes(R.string.transactionDetail_zapEventHostingPayment)
+        "06" -> stringRes(R.string.transactionDetail_zapEventShieldRenewal)
+        "07" -> stringRes(R.string.transactionDetail_zapEventTransfer)
+        "08" -> stringRes(R.string.transactionDetail_zapEventExit)
+        "09" -> stringRes(R.string.transactionDetail_zapEventMerkleRoot)
+        "0a" -> stringRes(R.string.transactionDetail_zapEventStakingDeposit)
+        "0b" -> stringRes(R.string.transactionDetail_zapEventStakingWithdrawal)
+        "0c" -> stringRes(R.string.transactionDetail_zapEventStakingReward)
+        "0d" -> stringRes(R.string.transactionDetail_zapEventGovernanceProposal)
+        "0e" -> stringRes(R.string.transactionDetail_zapEventGovernanceVote)
+        "0f" -> stringRes(R.string.transactionDetail_zapEventGovernanceResult)
+        "40" -> stringRes(R.string.transactionDetail_zapEventAgentRegister)
+        "41" -> stringRes(R.string.transactionDetail_zapEventAgentPolicy)
+        "42" -> stringRes(R.string.transactionDetail_zapEventAgentAction)
+        else -> stringRes(R.string.transactionDetail_zapEventUnknown, eventType)
+    }
 
 private fun String.abbreviateMiddle(): String =
     if (length <= ABBREVIATED_HASH_THRESHOLD) {
@@ -142,7 +165,7 @@ private fun Preview() =
                 modifier = Modifier.fillMaxWidth(),
                 state =
                     TransactionDetailZapMemoState(
-                        eventLabel = stringRes("Agent action"),
+                        eventLabel = stringRes(R.string.transactionDetail_zapEventAgentAction),
                         protocolLabel = stringRes(R.string.transactionDetail_zapAttestation),
                         payloadHash = stringRes("4f3a1c9d8b…c04f3a1c9d"),
                         onClick = {}
@@ -160,7 +183,7 @@ private fun LegacyPreview() =
                 modifier = Modifier.fillMaxWidth(),
                 state =
                     TransactionDetailZapMemoState(
-                        eventLabel = stringRes("Governance proposal"),
+                        eventLabel = stringRes(R.string.transactionDetail_zapEventGovernanceProposal),
                         protocolLabel = stringRes(R.string.transactionDetail_zapAttestationLegacy),
                         payloadHash = stringRes("8b2e5a7c04…9d8b2e5a7c"),
                         onClick = {}
