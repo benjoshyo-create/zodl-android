@@ -14,6 +14,113 @@ directly impact users rather than highlighting other key architectural updates.*
 
 ## [Unreleased]
 
+## [3.22.0 (4021)] - 2026-11-30
+
+### Changed:
+
+- We updated Private connection to use several relays. It shows as active only when every relay is independently operated.
+
+### Fixed:
+
+- We now reject Zcash payment requests with more than one payment and show exact amounts for supported requests.
+- We fixed sync progress during catch-up.
+- We now verify voting round content, open only HTTPS links in polls, and keep voting working with Tor off when servers change.
+- We fixed privacy issues when migrating funds.
+
+## [3.21.2 (3921)] - 2026-11-26
+
+### Changed:
+
+- We made Home show more digits for balances below 0.001 ZEC.
+- We hid amounts for failed transactions in Activity and made their icons easier to recognize.
+
+### Fixed:
+
+- We fixed CrossPay scanning for Bitcoin payment QR codes with uppercase addresses, including BTCPay Server invoices.
+- We fixed a Slipstream sync issue that could show confirmed transactions as failed after you returned to the app.
+
+## [3.21.1 (3903)] - 2026-11-19
+
+### Added:
+
+- We added a Max button to Send, Swap and CrossPay that fills in your full spendable balance, with fees already taken into account.
+- We added payment request scanning to CrossPay. Scan a Bitcoin, Litecoin, Ethereum or Solana payment QR code and we fill in the address, asset and amount for you.
+
+
+## [3.21.0 (3881)] - 2026-11-16
+
+### Added:
+
+- We added a Max button to Send, Swap and CrossPay that fills in your full spendable balance, with fees already taken into account.
+- We added payment request scanning to CrossPay. Scan a Bitcoin, Litecoin, Ethereum or Solana payment QR code and we fill in the address, asset and amount for you.
+
+## [3.20.0 (3807)] - 2026-11-09
+
+### Added:
+
+- We added a Private connection that uses OHTTP to keep your IP address hidden from Zcash servers.
+
+### Changed:
+
+- New wallets and wallets previously using Automatic server selection now use Private by default. Your chosen custom server stays unchanged.
+- Choose a Server now offers Private, Public and Manual modes.
+
+## [3.19.0 (3234)] - 2026-10-29
+
+### Added:
+
+- We added support for the Zcash network upgrade (NU7).
+
+### Changed:
+
+- Private migration pauses until the upgrade. If the upgrade stops a migration, we offer to migrate your remaining funds.
+
+## [3.18.0 (3206)] - 2026-10-23
+
+### Added:
+
+- We added view-only accounts. Import a full viewing key by pasting it or scanning a QR code to follow an account's balance and activity without being able to spend from it.
+- We added the option to rename a view-only account, change its color, or remove it from the app.
+
+## [3.17.2 (3157)] - 2026-10-20
+
+### Fixed:
+
+- We've updated how Zodl verifies secure server connections in response to a recently disclosed, industry-wide security issue. We recommend updating to the latest version as soon as possible.
+
+## [3.17.1 (3155)] - 2026-10-14
+
+### Changed:
+
+- We sped up the cryptography behind shielded transactions and syncing on 64-bit devices.
+
+## [3.17.0 (3149)] - 2026-10-10
+
+### Added:
+
+- We added support for Ledger hardware wallets. Connect your Ledger to receive ZEC and to send it with approval on your device. You can choose which Ledger account to connect; one account can be connected at a time.
+
+### Changed:
+
+- We updated our cryptography library for faster performance.
+
+## [3.16.0 (2958)] - 2026-10-07
+
+### Added:
+
+- We added gift cards. Go to More → Redeem Gift Card, scan the QR code or paste the link, and the ZEC goes straight into your wallet.
+- You can also redeem gift cards created in other wallets.
+
+## [3.15.0 (2852)] - 2026-09-28
+
+### Added:
+
+- We added viewing key export in Advanced Settings, with QR code and key text options.
+
+### Changed:
+
+- We updated Coinholder Polling to support the latest voting protocol.
+
 ## [3.14.0 (2738)] - 2026-09-16
 
 ### Added:

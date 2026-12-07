@@ -1,13 +1,15 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import cash.z.ecc.android.sdk.fixture.AccountFixture
+import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.ZashiAccount
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import io.mockk.coEvery
 import io.mockk.every
@@ -189,13 +191,13 @@ private class FakeAccountDataSource(
 ) : AccountDataSource {
     override val allAccounts: StateFlow<List<WalletAccount>?> = MutableStateFlow(null)
     override val selectedAccount: Flow<WalletAccount?> = selected
-    override val zashiAccount: Flow<ZashiAccount?> = flowOf(null)
+    override val zashiAccount: Flow<ZodlAccount?> = flowOf(null)
 
     override suspend fun getAllAccounts(): List<WalletAccount> = listOfNotNull(selected.value)
 
     override suspend fun getSelectedAccount(): WalletAccount = selected.value!!
 
-    override suspend fun getZashiAccount(): ZashiAccount = error("unsupported")
+    override suspend fun getZashiAccount(): ZodlAccount = error("unsupported")
 
     override suspend fun selectAccount(account: cash.z.ecc.android.sdk.model.Account) = error("unsupported")
 
@@ -208,7 +210,23 @@ private class FakeAccountDataSource(
         birthday: BlockHeight?
     ): cash.z.ecc.android.sdk.model.Account = error("unsupported")
 
+    override suspend fun importViewOnlyAccount(
+        ufvk: String,
+        name: String,
+        birthday: BlockHeight?
+    ): cash.z.ecc.android.sdk.model.Account = error("unsupported")
+
+    override suspend fun importLedgerAccount(
+        pairing: LedgerAccountPairing,
+        birthday: BlockHeight?
+    ): cash.z.ecc.android.sdk.model.Account = error("unsupported")
+
     override suspend fun requestNextShieldedAddress(): String = error("unsupported")
 
     override suspend fun deleteAccount(account: WalletAccount) = error("unsupported")
+
+    override suspend fun renameAccount(
+        account: ViewOnlyAccount,
+        name: String
+    ) = error("unsupported")
 }

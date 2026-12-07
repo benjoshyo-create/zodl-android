@@ -25,7 +25,7 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.DebugArgs
 import co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerArgs
-import co.electriccoin.zcash.ui.screen.disconnect.DisconnectArgs
+import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,12 +74,17 @@ class AdvancedSettingsVM(
                 )
         )
 
+    /**
+     * A selected account that cannot spend gets no Export Private Data entry. Export Viewing Key
+     * stays: such an account carries the full viewing key it was imported from, and exporting it, or
+     * the incoming viewing key derived from it, reveals nothing beyond what was imported.
+     */
     private fun createState(
         walletRestoringState: WalletRestoringState,
         accounts: List<WalletAccount>?,
         isRestartAvailable: Boolean,
     ): AdvancedSettingsState {
-        val hasKeystoneAccount = accounts?.any { it is co.electriccoin.zcash.ui.common.model.KeystoneAccount } == true
+        val selectedAccount = accounts.orEmpty().firstOrNull { it.isSelected }
         val restoring = walletRestoringState == WalletRestoringState.RESTORING
         return AdvancedSettingsState(
             onBack = ::onBack,
@@ -94,6 +99,11 @@ class AdvancedSettingsVM(
                         title = stringRes(R.string.settings_exportPrivateData),
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_export),
                         onClick = ::onExportPrivateDataClick
+                    ).takeIf { selectedAccount?.isSpendable != false },
+                    ListItemState(
+                        title = stringRes(R.string.exportViewingKey_settingsItem),
+                        bigIcon = imageRes(R.drawable.ic_advanced_settings_viewing_key),
+                        onClick = ::onExportVKClick
                     ),
                     ListItemState(
                         title = stringRes(R.string.taxExport_taxFile),
@@ -129,11 +139,6 @@ class AdvancedSettingsVM(
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_crash_reporting),
                         onClick = ::onCrashReportingClick
                     ).takeIf { versionInfo.distribution == DistributionDimension.STORE },
-                    ListItemState(
-                        title = stringRes(R.string.disconnectHWWallet_cta),
-                        bigIcon = imageRes(R.drawable.ic_advanced_settings_disconnect_hw),
-                        onClick = ::onDisconnectHwWalletClick
-                    ).takeIf { hasKeystoneAccount },
                     ListItemState(
                         title = stringRes(co.electriccoin.zcash.ui.design.R.string.restartMigration_settingsItem),
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_restart_migration),
@@ -171,11 +176,9 @@ class AdvancedSettingsVM(
 
     private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
 
-    private fun onResetWalletClick() = viewModelScope.launch { navigateToResetWallet() }
+    private fun onExportVKClick() = navigationRouter.forward(ExportVKArgs)
 
-    private fun onDisconnectHwWalletClick() {
-        navigationRouter.forward(DisconnectArgs)
-    }
+    private fun onResetWalletClick() = viewModelScope.launch { navigateToResetWallet() }
 
     private fun onRestartMigrationClick() = migrationNavigator.forwardToRestartMigration()
 

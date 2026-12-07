@@ -33,7 +33,8 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
     val orchardBalance: WalletBalance?
 
     /**
-     * Null for Keystone accounts, and while the balance snapshot has not loaded yet.
+     * Null for hardware-wallet accounts (Keystone, Ledger), and while the balance snapshot has not
+     * loaded yet. A view-only account carries the Sapling balance its key scans.
      */
     val saplingBalance: WalletBalance?
 
@@ -44,13 +45,24 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
     val ironwoodBalance: WalletBalance?
     val transparentBalance: Zatoshi?
     val isSelected: Boolean
+
     val name: StringResource
 
     @get:DrawableRes
     val icon: Int
 
-    val hdAccountIndex: Zip32AccountIndex
-        get() = sdkAccount.hdAccountIndex!!
+    /**
+     * Whether the wallet holds spend authority for this account, in software or on a paired hardware
+     * wallet. False only for a [ViewOnlyAccount]. Not a balance check; that is [canSpend].
+     */
+    val isSpendable: Boolean
+
+    /**
+     * The account's ZIP 32 index, or null when it is not known, as for a Ledger account without a
+     * stored binding.
+     */
+    val hdAccountIndex: Zip32AccountIndex?
+        get() = sdkAccount.hdAccountIndex
 
     /**
      * Total transparent + total shielded balance. Null while any contributing balance has not
@@ -148,23 +160,11 @@ data class LoadedAccountBalances(
     val transparentBalance: Zatoshi,
 )
 
-data class ZashiAccount(
-    override val sdkAccount: Account,
-    override val unifiedAddress: String,
-    override val transparentAddress: String,
-    override val saplingAddress: String,
-    override val orchardBalance: WalletBalance?,
-    override val saplingBalance: WalletBalance?,
-    override val ironwoodBalance: WalletBalance?,
-    override val transparentBalance: Zatoshi?,
-    override val isSelected: Boolean,
-) : WalletAccount {
-    override val name: StringResource
-        get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_zashi)
-
-    override val icon: Int
-        get() = R.drawable.ic_item_zashi
-
+/**
+ * An account whose totals count its Sapling balance next to the unified and transparent ones: the
+ * Zodl account and a view-only account.
+ */
+sealed interface SaplingBalanceAccount : WalletAccount {
     override val totalBalance: Zatoshi?
         get() {
             val unifiedTotal = unifiedBalance?.total ?: return null
@@ -198,13 +198,43 @@ data class ZashiAccount(
             val valuePendingShieldedBalance = unified.valuePending + sapling.valuePending
             return changePendingShieldedBalance + valuePendingShieldedBalance
         }
+}
+
+data class ZodlAccount(
+    override val sdkAccount: Account,
+    override val unifiedAddress: String,
+    override val transparentAddress: String,
+    override val saplingAddress: String,
+    override val orchardBalance: WalletBalance?,
+    override val saplingBalance: WalletBalance?,
+    override val ironwoodBalance: WalletBalance?,
+    override val transparentBalance: Zatoshi?,
+    override val isSelected: Boolean,
+) : SaplingBalanceAccount {
+    override val name: StringResource
+        get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_zashi)
+
+    override val hdAccountIndex: Zip32AccountIndex
+        get() = checkNotNull(sdkAccount.hdAccountIndex)
+
+    override val icon: Int
+        get() = R.drawable.ic_item_zashi
+
+    override val isSpendable: Boolean = true
 
     override fun compareTo(other: WalletAccount) =
         when (other) {
             is KeystoneAccount -> 1
-            is ZashiAccount -> 0
+            is LedgerAccount -> 1
+            is ViewOnlyAccount -> 1
+            is ZodlAccount -> 0
         }
 }
+
+/**
+ * An account whose spend authority lives on a hardware wallet.
+ */
+sealed interface HWWalletAccount : WalletAccount
 
 data class KeystoneAccount(
     override val sdkAccount: Account,
@@ -214,9 +244,11 @@ data class KeystoneAccount(
     override val ironwoodBalance: WalletBalance?,
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
-) : WalletAccount {
+) : HWWalletAccount {
     override val icon: Int
         get() = R.drawable.ic_item_keystone
+
+    override val isSpendable: Boolean = true
 
     override val name: StringResource
         get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_keystone)
@@ -250,8 +282,145 @@ data class KeystoneAccount(
     override fun compareTo(other: WalletAccount) =
         when (other) {
             is KeystoneAccount -> 0
-            is ZashiAccount -> -1
+            is LedgerAccount -> 1
+            is ViewOnlyAccount -> 1
+            is ZodlAccount -> -1
         }
+}
+
+/**
+ * An account whose spend authority lives on a Ledger hardware wallet, paired over Bluetooth LE.
+ *
+ * Like [KeystoneAccount] it has no Sapling address or balance. Unlike every other account its
+ * SDK-side [Account.hdAccountIndex] is null — the device never reveals its seed fingerprint — so
+ * the ZIP 32 account index comes from the binding the app persisted at pairing time.
+ *
+ * @param deviceIdentity The paired device's identity encoding, or null when no binding is stored.
+ *        Privacy-sensitive: it is linkable to the account's first transparent address, so it must
+ *        never be logged or printed.
+ * @param zip32AccountIndex The account's ZIP 32 index on the paired device, or null when no
+ *        binding is stored. Never defaulted to zero — index 0 is a real account, not a stand-in
+ *        for "unknown", and deriving against the wrong one would produce the wrong signature.
+ */
+data class LedgerAccount(
+    override val sdkAccount: Account,
+    override val unifiedAddress: String,
+    override val transparentAddress: String,
+    override val orchardBalance: WalletBalance?,
+    override val ironwoodBalance: WalletBalance?,
+    override val transparentBalance: Zatoshi?,
+    override val isSelected: Boolean,
+    val deviceIdentity: String?,
+    val zip32AccountIndex: Zip32AccountIndex?,
+) : HWWalletAccount {
+    /**
+     * Whether the binding needed to sign with this account is stored. False means the account
+     * still displays and receives, but nothing can derive against it.
+     */
+    val isBound: Boolean
+        get() = deviceIdentity != null && zip32AccountIndex != null
+
+    override val icon: Int
+        get() = R.drawable.ic_item_ledger
+
+    override val isSpendable: Boolean = true
+
+    override val name: StringResource
+        get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_ledger)
+
+    override val saplingAddress: String? = null
+
+    override val saplingBalance: WalletBalance? = null
+
+    override val hdAccountIndex: Zip32AccountIndex?
+        get() = zip32AccountIndex
+
+    override val totalBalance: Zatoshi?
+        get() {
+            val unifiedTotal = unifiedBalance?.total ?: return null
+            val transparent = transparentBalance ?: return null
+            return unifiedTotal + transparent
+        }
+
+    override val totalShieldedBalance: Zatoshi?
+        get() = unifiedBalance?.total
+
+    override val totalTransparentBalance: Zatoshi?
+        get() = transparentBalance
+
+    override val spendableShieldedBalance: Zatoshi?
+        get() = unifiedBalance?.available
+
+    override val pendingShieldedBalance: Zatoshi?
+        get() {
+            val unified = unifiedBalance ?: return null
+            return unified.changePending + unified.valuePending
+        }
+
+    override fun compareTo(other: WalletAccount) =
+        when (other) {
+            is KeystoneAccount -> -1
+            is LedgerAccount -> 0
+            is ViewOnlyAccount -> 1
+            is ZodlAccount -> -1
+        }
+
+    /**
+     * Overridden to redact the device identity; the addresses are not part of the string, so
+     * nothing else needs redacting.
+     */
+    override fun toString() =
+        "LedgerAccount(sdkAccount=$sdkAccount, deviceIdentity=***, " +
+            "zip32AccountIndex=$zip32AccountIndex, isSelected=$isSelected)"
+}
+
+/**
+ * An account imported from a unified full viewing key: the wallet sees its balance, addresses and
+ * activity but holds no spend authority, so [isSpendable] is false and every spend path refuses it.
+ *
+ * It is deliberately not a [HWWalletAccount], so it never counts as a connected hardware vendor.
+ * Like the hardware accounts it has no Sapling address of its own, so it receives on Orchard only,
+ * but a key exported from a full Zodl account carries a Sapling component that the SDK scans, so
+ * [saplingBalance] counts toward every total just as it does for [ZodlAccount]. Its SDK-side
+ * [Account.hdAccountIndex] is null, so [hdAccountIndex] is null too.
+ *
+ * @param name The name the account shows: [customName], or the default view-only name when the
+ *        account has no name of its own.
+ * @param customName The account's own name, the one the user last saved or else the one it was
+ *        imported with; null when it has none and [name] is the default view-only name.
+ * @param icon The account's avatar, supplied by the view-only feature module.
+ */
+data class ViewOnlyAccount(
+    override val sdkAccount: Account,
+    override val unifiedAddress: String,
+    override val transparentAddress: String,
+    override val orchardBalance: WalletBalance?,
+    override val saplingBalance: WalletBalance?,
+    override val ironwoodBalance: WalletBalance?,
+    override val transparentBalance: Zatoshi?,
+    override val isSelected: Boolean,
+    override val name: StringResource,
+    val customName: String?,
+    @param:DrawableRes override val icon: Int,
+) : SaplingBalanceAccount {
+    override val isSpendable: Boolean = false
+
+    override val saplingAddress: String? = null
+
+    override fun compareTo(other: WalletAccount) =
+        when (other) {
+            is KeystoneAccount -> -1
+            is LedgerAccount -> -1
+            is ViewOnlyAccount -> 0
+            is ZodlAccount -> -1
+        }
+
+    /**
+     * Overridden so a printed account never carries its addresses or the SDK account, whose UFVK
+     * is the imported viewing key.
+     */
+    override fun toString() =
+        "ViewOnlyAccount(accountUuid=${sdkAccount.accountUuid}, isSelected=$isSelected)"
 }
 
 /**
@@ -274,3 +443,21 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
  * answers null — not yet known, never coerced to a definitive answer.
  */
 fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false else canSpend(amount)
+
+/**
+ * Whether a Keystone wallet can still be connected: the wallet holds at most one account per
+ * hardware vendor.
+ */
+internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none { it is KeystoneAccount }
+
+/**
+ * Whether a Ledger wallet can still be connected: the wallet holds at most one account per hardware
+ * vendor.
+ */
+internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none { it is LedgerAccount }
+
+/**
+ * Whether any hardware vendor is still left to connect. A view-only account is not a hardware wallet
+ * and does not count.
+ */
+fun List<WalletAccount>?.canConnectHardwareWallet(): Boolean = canConnectKeystone() || canConnectLedger()

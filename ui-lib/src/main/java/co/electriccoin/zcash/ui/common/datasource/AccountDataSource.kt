@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.common.datasource
 
 import android.content.Context
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.exception.InitializeException
+import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountBalance
 import cash.z.ecc.android.sdk.model.AccountImportSetup
@@ -13,18 +15,27 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.LedgerAccountBindingData
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountAlreadyExistsException
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountImportException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.ZashiAccount
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
+import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.combineToFlow
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.util.loggableNot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -51,18 +62,19 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
+@Suppress("TooManyFunctions")
 interface AccountDataSource {
     val allAccounts: StateFlow<List<WalletAccount>?>
 
     val selectedAccount: Flow<WalletAccount?>
 
-    val zashiAccount: Flow<ZashiAccount?>
+    val zashiAccount: Flow<ZodlAccount?>
 
     suspend fun getAllAccounts(): List<WalletAccount>
 
     suspend fun getSelectedAccount(): WalletAccount
 
-    suspend fun getZashiAccount(): ZashiAccount
+    suspend fun getZashiAccount(): ZodlAccount
 
     suspend fun selectAccount(account: Account)
 
@@ -75,9 +87,50 @@ interface AccountDataSource {
         birthday: BlockHeight? = null
     ): Account
 
+    /**
+     * Imports the account a Ledger device just exported and persists its binding next to it, so a
+     * later signing session knows which device and ZIP 32 account to sign with.
+     */
+    suspend fun importLedgerAccount(
+        pairing: LedgerAccountPairing,
+        birthday: BlockHeight? = null
+    ): Account
+
+    /**
+     * Imports [ufvk] as a view-only account named [name]. An SDK failure is reported without the
+     * SDK's exception or message.
+     *
+     * The SDK is asked right before the import whether [ufvk] shares a component with an account the
+     * wallet holds; any overlap refuses the import, so an existing account is never widened.
+     *
+     * @throws ViewOnlyAccountAlreadyExistsException if [ufvk] shares a component with an account the
+     *         wallet holds, or the import returned an account the wallet already held. In that last
+     *         case, only possible when the wallet changed between the check and the import, the SDK
+     *         has already widened that account with [ufvk]; this reports it, it cannot undo it.
+     * @throws ViewOnlyAccountImportException if the overlap check failed or the SDK rejected the
+     *         import.
+     */
+    suspend fun importViewOnlyAccount(
+        ufvk: String,
+        name: String,
+        birthday: BlockHeight? = null
+    ): Account
+
     suspend fun requestNextShieldedAddress(): String
 
     suspend fun deleteAccount(account: WalletAccount)
+
+    /**
+     * Stores [name] as the name of the view-only [account] in the wallet database, from where
+     * [allAccounts] picks it up. Hardware-wallet and Zodl accounts are never renamed.
+     *
+     * @throws cash.z.ecc.android.sdk.exception.InitializeException.RenameAccountException if the SDK
+     *         could not store the name.
+     */
+    suspend fun renameAccount(
+        account: ViewOnlyAccount,
+        name: String
+    )
 }
 
 @Suppress("TooManyFunctions")
@@ -85,6 +138,8 @@ class AccountDataSourceImpl(
     private val synchronizerProvider: SynchronizerProvider,
     private val selectedAccountUUIDProvider: SelectedAccountUUIDProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
+    private val ledgerAccountBindingProvider: LedgerAccountBindingProvider,
+    private val viewOnlyContent: ViewOnlyContent,
     private val context: Context,
 ) : AccountDataSource {
     private val log = loggableNot("AccountDataSource")
@@ -110,41 +165,30 @@ class AccountDataSourceImpl(
                         allSdkAccounts
                             .map { sdkAccount ->
                                 combine(
-                                    observeAccountBalance(synchronizer, sdkAccount),
-                                    observeUnifiedAddress(synchronizer, sdkAccount),
-                                    observeTransparentAddress(synchronizer, sdkAccount),
-                                    observeSaplingAddress(synchronizer, sdkAccount),
-                                    observeIsSelected(sdkAccount, allSdkAccounts),
-                                ) {
-                                    balance,
-                                    unifiedAddress,
-                                    transparentAddress,
-                                    saplingAddress,
-                                    isSelected,
-                                    ->
-                                    if (isKeystoneAccount(sdkAccount)) {
-                                        KeystoneAccount(
-                                            sdkAccount = sdkAccount,
+                                    combine(
+                                        observeAccountBalance(synchronizer, sdkAccount),
+                                        observeUnifiedAddress(synchronizer, sdkAccount),
+                                        observeTransparentAddress(synchronizer, sdkAccount),
+                                        observeSaplingAddress(synchronizer, sdkAccount),
+                                        observeIsSelected(sdkAccount, allSdkAccounts),
+                                    ) {
+                                        balance,
+                                        unifiedAddress,
+                                        transparentAddress,
+                                        saplingAddress,
+                                        isSelected,
+                                        ->
+                                        AccountSnapshot(
+                                            balance = balance,
                                             unifiedAddress = unifiedAddress,
                                             transparentAddress = transparentAddress,
-                                            orchardBalance = balance?.orchard,
-                                            ironwoodBalance = balance?.ironwood,
-                                            transparentBalance = balance?.unshielded,
+                                            saplingAddress = saplingAddress,
                                             isSelected = isSelected,
                                         )
-                                    } else {
-                                        ZashiAccount(
-                                            sdkAccount = sdkAccount,
-                                            unifiedAddress = unifiedAddress,
-                                            transparentAddress = transparentAddress,
-                                            saplingAddress = saplingAddress!!,
-                                            orchardBalance = balance?.orchard,
-                                            saplingBalance = balance?.sapling,
-                                            ironwoodBalance = balance?.ironwood,
-                                            transparentBalance = balance?.unshielded,
-                                            isSelected = isSelected,
-                                        )
-                                    }
+                                    },
+                                    observeLedgerBinding(sdkAccount),
+                                ) { snapshot, ledgerBinding ->
+                                    createWalletAccount(sdkAccount, snapshot, ledgerBinding)
                                 }
                             }.combineToFlow()
                     }
@@ -163,10 +207,10 @@ class AccountDataSourceImpl(
                 account?.firstOrNull { it.isSelected }
             }.distinctUntilChanged()
 
-    override val zashiAccount: Flow<ZashiAccount?> =
+    override val zashiAccount: Flow<ZodlAccount?> =
         allAccounts
             .map { account ->
-                account?.filterIsInstance<ZashiAccount>()?.firstOrNull()
+                account?.filterIsInstance<ZodlAccount>()?.firstOrNull()
             }.distinctUntilChanged()
 
     override suspend fun getAllAccounts() = withContext(Dispatchers.IO) { allAccounts.filterNotNull().first() }
@@ -207,6 +251,107 @@ class AccountDataSourceImpl(
                 )
         }
 
+    /**
+     * A Ledger account with no binding can never sign, so the import and the binding write are
+     * all-or-nothing: if the binding cannot be stored, the just-imported account is deleted again
+     * before the failure propagates, cancellation included, so the rollback runs non-cancellable.
+     * It is best-effort — a failure to undo must not replace the exception that says what actually
+     * went wrong.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    override suspend fun importLedgerAccount(
+        pairing: LedgerAccountPairing,
+        birthday: BlockHeight?
+    ): Account =
+        withContext(Dispatchers.IO) {
+            val synchronizer = synchronizerProvider.getSynchronizer()
+            val created =
+                synchronizer.importAccountByUfvk(
+                    pairing.accountImportSetup(
+                        accountName = context.getString(R.string.accounts_ledger),
+                        birthday = birthday,
+                    )
+                )
+            try {
+                ledgerAccountBindingProvider.save(
+                    accountUuid = created.accountUuid,
+                    deviceIdentityEncoding = pairing.binding.deviceIdentity.encoding,
+                    zip32AccountIndex = pairing.binding.zip32AccountIndex.index,
+                )
+            } catch (e: Exception) {
+                withContext(NonCancellable) {
+                    runCatching { synchronizer.deleteAccount(created.accountUuid) }
+                        .onFailure { log("failed to roll back the Ledger account import", it) }
+                }
+                throw e
+            }
+            created
+        }
+
+    /**
+     * The SDK lookup right before the import is the guard that keeps an existing account intact: an
+     * import of a key that would widen an account succeeds in the SDK and replaces that account's
+     * key, so any overlap the lookup finds refuses the import. A failed lookup fails the import
+     * closed, since importing unchecked could widen an account; the caller can retry. The account
+     * list compared after the import is a last guard for an account added in between.
+     *
+     * The import itself goes through [retryViewOnlyImport]: the engine refuses a wallet mutation
+     * while it is still finishing a previous pass, for example the initial sync of an account
+     * imported just before, and writes nothing when it does, so a failed import is retried quietly
+     * before it is reported.
+     */
+    override suspend fun importViewOnlyAccount(
+        ufvk: String,
+        name: String,
+        birthday: BlockHeight?
+    ): Account =
+        withContext(Dispatchers.IO) {
+            val synchronizer = synchronizerProvider.getSynchronizer()
+            val overlap =
+                mapViewOnlyImportFailure {
+                    synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(ufvk))
+                }
+            if (overlap != null) {
+                throw ViewOnlyAccountAlreadyExistsException()
+            }
+            val existing = synchronizer.getAccounts()
+            val created =
+                mapViewOnlyImportFailure {
+                    retryViewOnlyImport {
+                        synchronizer.importAccountByUfvk(
+                            AccountImportSetup(
+                                accountName = name,
+                                keySource = VIEW_ONLY_KEYSOURCE,
+                                ufvk = UnifiedFullViewingKey(ufvk),
+                                purpose = AccountPurpose.ViewOnly,
+                                birthday = birthday,
+                            )
+                        )
+                    }
+                }
+            if (existing.any { it.accountUuid == created.accountUuid }) {
+                throw ViewOnlyAccountAlreadyExistsException()
+            }
+            created
+        }
+
+    /**
+     * Maps an SDK failure of the view-only import: a key collision to
+     * [ViewOnlyAccountAlreadyExistsException], anything else but cancellation to
+     * [ViewOnlyAccountImportException]. Neither carries the SDK's exception or message.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private inline fun <T> mapViewOnlyImportFailure(block: () -> T): T =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InitializeException.ImportAccountCollisionException) {
+            throw ViewOnlyAccountAlreadyExistsException()
+        } catch (e: Exception) {
+            throw ViewOnlyAccountImportException()
+        }
+
     @Suppress("TooGenericExceptionCaught")
     override suspend fun requestNextShieldedAddress(): String {
         var result: String? = null
@@ -233,32 +378,181 @@ class AccountDataSourceImpl(
         }
     }
 
+    /**
+     * The selection is cleared only once the SDK has deleted the account, so a failed deletion
+     * leaves the account selected as it was, and only when the stored selection still names the
+     * deleted account: [account] is a snapshot whose [WalletAccount.isSelected] can be stale, for
+     * example when another account was selected while a confirmation was showing. Clearing the
+     * selection or a Ledger account's stored binding both happen after the deletion has succeeded,
+     * and only best-effort: the account is gone by then, so reporting a failure would tell the user to
+     * retry something that cannot be retried. An orphaned binding is keyed by an account UUID that no
+     * longer resolves.
+     *
+     * Between the cleared selection and the caller's next one there is a short window in which no
+     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
+     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
+     * returns, when the deleted account was the selected one. The order is deliberate: clearing the
+     * selection before the deletion would leave a failed deletion with its account deselected. A
+     * selection left naming the deleted account, when the clear never ran, falls back to the
+     * default account as well.
+     */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun deleteAccount(account: WalletAccount) =
         withContext(Dispatchers.IO) {
+            val accountUuid = account.sdkAccount.accountUuid
             try {
                 val synchronizer = synchronizerProvider.getSynchronizer()
-                // Reset selected account to null if the deleted account was selected
-                if (account.isSelected) {
-                    selectedAccountUUIDProvider.clearUUID()
-                }
-                val deleted = synchronizer.deleteAccount(account.sdkAccount.accountUuid)
+                val deleted = synchronizer.deleteAccount(accountUuid)
                 if (!deleted) {
                     throw AccountDeletionException("Failed to delete account")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // Re-throw as specific exception
                 throw AccountDeletionException("Failed to delete account: ${e.message}", e)
+            }
+            bestEffort("failed to clear the selection of a deleted account") {
+                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
+                    selectedAccountUUIDProvider.clearUUID()
+                }
+            }
+            if (account is LedgerAccount) {
+                bestEffort("failed to clear the Ledger binding of a deleted account") {
+                    ledgerAccountBindingProvider.clear(accountUuid)
+                }
             }
         }
 
+    override suspend fun renameAccount(
+        account: ViewOnlyAccount,
+        name: String
+    ) = withContext(Dispatchers.IO) {
+        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
+    }
+
+    /**
+     * Runs [block], logging instead of propagating its failure; cancellation still propagates.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun bestEffort(
+        failureMessage: String,
+        block: suspend () -> Unit
+    ) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log(failureMessage, e)
+        }
+    }
+
     private fun isKeystoneAccount(sdkAccount: Account) = sdkAccount.keySource?.lowercase() == KEYSTONE_KEYSOURCE
 
+    private fun isLedgerAccount(sdkAccount: Account) =
+        sdkAccount.keySource?.lowercase() == Account.LEDGER_KEY_SOURCE
+
+    private fun isHWAccount(sdkAccount: Account) =
+        isKeystoneAccount(sdkAccount) || isLedgerAccount(sdkAccount)
+
+    private fun isViewOnlyAccount(sdkAccount: Account) = sdkAccount.keySource?.lowercase() == VIEW_ONLY_KEYSOURCE
+
+    /**
+     * Accounts that have no Sapling receiver of their own and are never selected by default: the
+     * hardware-wallet accounts and the view-only ones.
+     */
+    private fun isOrchardOnlyAccount(sdkAccount: Account) = isHWAccount(sdkAccount) || isViewOnlyAccount(sdkAccount)
+
+    /**
+     * A Ledger account with no stored binding still displays and receives; it just cannot derive
+     * anything, which is why its index stays null rather than being guessed as zero. A view-only
+     * account is matched before the Zashi fallback, which requires an HD index and a Sapling
+     * address that such an account does not have. Its name is the one stored in the wallet database,
+     * else the default view-only name.
+     */
+    private fun createWalletAccount(
+        sdkAccount: Account,
+        snapshot: AccountSnapshot,
+        ledgerBinding: LedgerAccountBindingData?,
+    ): WalletAccount =
+        when {
+            isLedgerAccount(sdkAccount) -> {
+                LedgerAccount(
+                    sdkAccount = sdkAccount,
+                    unifiedAddress = snapshot.unifiedAddress,
+                    transparentAddress = snapshot.transparentAddress,
+                    orchardBalance = snapshot.balance?.orchard,
+                    ironwoodBalance = snapshot.balance?.ironwood,
+                    transparentBalance = snapshot.balance?.unshielded,
+                    isSelected = snapshot.isSelected,
+                    deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
+                    zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
+                )
+            }
+
+            isKeystoneAccount(sdkAccount) -> {
+                KeystoneAccount(
+                    sdkAccount = sdkAccount,
+                    unifiedAddress = snapshot.unifiedAddress,
+                    transparentAddress = snapshot.transparentAddress,
+                    orchardBalance = snapshot.balance?.orchard,
+                    ironwoodBalance = snapshot.balance?.ironwood,
+                    transparentBalance = snapshot.balance?.unshielded,
+                    isSelected = snapshot.isSelected,
+                )
+            }
+
+            isViewOnlyAccount(sdkAccount) -> {
+                val customName = sdkAccount.accountName?.takeIf { it.isNotBlank() }
+                ViewOnlyAccount(
+                    sdkAccount = sdkAccount,
+                    unifiedAddress = snapshot.unifiedAddress,
+                    transparentAddress = snapshot.transparentAddress,
+                    orchardBalance = snapshot.balance?.orchard,
+                    saplingBalance = snapshot.balance?.sapling,
+                    ironwoodBalance = snapshot.balance?.ironwood,
+                    transparentBalance = snapshot.balance?.unshielded,
+                    isSelected = snapshot.isSelected,
+                    name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
+                    customName = customName,
+                    icon = viewOnlyContent.accountIcon,
+                )
+            }
+
+            else -> {
+                ZodlAccount(
+                    sdkAccount = sdkAccount,
+                    unifiedAddress = snapshot.unifiedAddress,
+                    transparentAddress = snapshot.transparentAddress,
+                    saplingAddress = snapshot.saplingAddress!!,
+                    orchardBalance = snapshot.balance?.orchard,
+                    saplingBalance = snapshot.balance?.sapling,
+                    ironwoodBalance = snapshot.balance?.ironwood,
+                    transparentBalance = snapshot.balance?.unshielded,
+                    isSelected = snapshot.isSelected,
+                )
+            }
+        }
+
+    private fun observeLedgerBinding(sdkAccount: Account): Flow<LedgerAccountBindingData?> =
+        if (isLedgerAccount(sdkAccount)) {
+            ledgerAccountBindingProvider.observe(sdkAccount.accountUuid)
+        } else {
+            flowOf(null)
+        }
+
+    /**
+     * A stored UUID that names none of [allAccounts] counts as no stored UUID, so the default account
+     * is selected. That heals a selection [deleteAccount] could not clear, for example when the
+     * process died between the SDK deletion and the clear.
+     */
     private fun observeIsSelected(sdkAccount: Account, allAccounts: List<Account>) =
         selectedAccountUUIDProvider
             .uuid
-            .map { uuid ->
-                if (isKeystoneAccount(sdkAccount)) {
+            .map { storedUuid ->
+                storedUuid?.takeIf { stored -> allAccounts.any { it.accountUuid == stored } }
+            }.map { uuid ->
+                if (isOrchardOnlyAccount(sdkAccount)) {
                     sdkAccount.accountUuid == uuid || allAccounts.size == 1
                 } else {
                     uuid == null || sdkAccount.accountUuid == uuid || allAccounts.size == 1
@@ -271,7 +565,7 @@ class AccountDataSourceImpl(
             log("deriving unified address for ${sdkAccount.accountUuid}")
 
             val addressRequest =
-                if (isKeystoneAccount(sdkAccount)) {
+                if (isOrchardOnlyAccount(sdkAccount)) {
                     UnifiedAddressRequest.Orchard
                 } else {
                     UnifiedAddressRequest.shielded
@@ -338,7 +632,7 @@ class AccountDataSourceImpl(
         }
 
     private fun observeSaplingAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-        if (isKeystoneAccount(sdkAccount)) {
+        if (isOrchardOnlyAccount(sdkAccount)) {
             flowOf(null)
         } else {
             flow {
@@ -355,6 +649,18 @@ private data class AddressRequest(
     val responseChannel: Channel<String>
 )
 
+/**
+ * Everything one account's per-field flows contribute, bundled so the Ledger binding can be combined
+ * in as a further source (kotlinx's typed [combine] tops out at five).
+ */
+private data class AccountSnapshot(
+    val balance: AccountBalance?,
+    val unifiedAddress: String,
+    val transparentAddress: String,
+    val saplingAddress: String?,
+    val isSelected: Boolean,
+)
+
 private const val RETRY_DELAY = 3L
 
 /**
@@ -367,6 +673,46 @@ private const val RETRY_DELAY = 3L
 private val ADDRESS_REQUEST_TIMEOUT = 15.seconds
 
 private const val KEYSTONE_KEYSOURCE = "keystone"
+
+/**
+ * The key source a view-only import is stored with, which is how the account is recognised again.
+ */
+internal const val VIEW_ONLY_KEYSOURCE = "view_only"
+
+/**
+ * How many times [retryViewOnlyImport] tries the SDK's view-only import before it gives up.
+ */
+private const val VIEW_ONLY_IMPORT_ATTEMPTS = 3
+
+/**
+ * The wait before the first retry of [retryViewOnlyImport], in milliseconds; it doubles before
+ * every further retry.
+ */
+private const val VIEW_ONLY_IMPORT_FIRST_RETRY_DELAY_MS = 2_000L
+
+/**
+ * Runs [attempt], the SDK's view-only import, up to [VIEW_ONLY_IMPORT_ATTEMPTS] times with a
+ * doubling wait in between, and rethrows the last failure. The engine refuses a wallet mutation
+ * while it is still finishing a previous pass and writes nothing when it does, so a later attempt
+ * can succeed. Cancellation and a key collision are rethrown at once: neither changes on a retry.
+ */
+@Suppress("TooGenericExceptionCaught", "SwallowedException")
+internal suspend fun <T> retryViewOnlyImport(attempt: suspend () -> T): T {
+    var retryDelay = VIEW_ONLY_IMPORT_FIRST_RETRY_DELAY_MS
+    repeat(VIEW_ONLY_IMPORT_ATTEMPTS - 1) {
+        try {
+            return attempt()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InitializeException.ImportAccountCollisionException) {
+            throw e
+        } catch (e: Exception) {
+            delay(retryDelay)
+            retryDelay *= 2
+        }
+    }
+    return attempt()
+}
 
 class AccountDeletionException(
     message: String,

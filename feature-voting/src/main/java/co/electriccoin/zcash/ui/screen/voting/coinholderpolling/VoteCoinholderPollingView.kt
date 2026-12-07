@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -259,11 +258,13 @@ private fun PollCard(state: VotePollCardState) {
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (state.trustIndicator != null) {
-                    VoteTrustIndicatorView(state.trustIndicator)
+                    // The indicator takes only the width the action button leaves free; without the weight a long
+                    // "Unverified Poll / Custom server" label measures first and squeezes the button to a few pixels.
+                    VoteTrustIndicatorView(state.trustIndicator, modifier = Modifier.weight(1f))
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
@@ -283,7 +284,7 @@ private fun PollActionButton(state: VotePollCardState) {
         }
 
     ZashiButton(
-        modifier = Modifier.height(40.dp),
+        minHeight = 40.dp,
         state =
             ButtonState(
                 text = actionText,

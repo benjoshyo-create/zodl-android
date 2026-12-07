@@ -69,7 +69,7 @@ fun DebugDBView(state: DebugDBState) {
                     state = state.execute,
                 )
 
-                Spacer(8.dp)
+                Spacer(12.dp)
                 Text(
                     "Query:",
                     color = ZashiColors.Text.textTertiary,
@@ -135,7 +135,6 @@ private fun Toolbar(
     ZashiSmallTopAppBar(
         title = "Query Database",
         modifier = modifier.testTag(DebugDBTag.DEBUG_DB_TOP_APP_BAR),
-        showTitleLogo = true,
         navigationAction = {
             ZashiTopAppBarBackNavigation(onBack = onBack)
         },
